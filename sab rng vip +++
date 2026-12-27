@@ -1,0 +1,551 @@
+
+--[[
+    SABRNG - ONE SCRIPT VERSION
+    Einfügen als LocalScript in:
+    StarterPlayer > StarterPlayerScripts
+
+    Alles läuft lokal und ist nur für dich sichtbar.
+]]
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+-- Alte GUI entfernen
+local oldGui = playerGui:FindFirstChild("SABRNG_GUI")
+if oldGui then
+	oldGui:Destroy()
+end
+
+-- Einstellungen
+local PREVIEW_TIME = 8
+local UPDATE_INTERVAL = 1
+
+local COLORS = {
+	{
+		Name = "ROT",
+		Color = Color3.fromRGB(255, 65, 75)
+	},
+	{
+		Name = "BLAU",
+		Color = Color3.fromRGB(55, 145, 255)
+	},
+	{
+		Name = "GRÜN",
+		Color = Color3.fromRGB(50, 220, 125)
+	},
+	{
+		Name = "GELB",
+		Color = Color3.fromRGB(255, 210, 55)
+	},
+	{
+		Name = "LILA",
+		Color = Color3.fromRGB(175, 95, 255)
+	},
+	{
+		Name = "ORANGE",
+		Color = Color3.fromRGB(255, 135, 45)
+	}
+}
+
+local lastColorIndex = nil
+local currentScale = 1
+local minimized = false
+local running = true
+
+-- GUI erstellen
+local gui = Instance.new("ScreenGui")
+gui.Name = "SABRNG_GUI"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.Parent = playerGui
+
+-- Hintergrund-Ladebildschirm
+local loading = Instance.new("Frame")
+loading.Size = UDim2.fromScale(1, 1)
+loading.BackgroundColor3 = Color3.fromRGB(8, 10, 20)
+loading.BorderSizePixel = 0
+loading.Parent = gui
+
+local loadingTitle = Instance.new("TextLabel")
+loadingTitle.Size = UDim2.new(1, 0, 0, 65)
+loadingTitle.Position = UDim2.new(0, 0, 0.4, 0)
+loadingTitle.BackgroundTransparency = 1
+loadingTitle.Text = "PLEASE WAIT..."
+loadingTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
+loadingTitle.Font = Enum.Font.GothamBlack
+loadingTitle.TextSize = 32
+loadingTitle.Parent = loading
+
+local loadingSub = Instance.new("TextLabel")
+loadingSub.Size = UDim2.new(1, 0, 0, 35)
+loadingSub.Position = UDim2.new(0, 0, 0.4, 55)
+loadingSub.BackgroundTransparency = 1
+loadingSub.Text = "INITIALIZING SABRNG"
+loadingSub.TextColor3 = Color3.fromRGB(130, 145, 180)
+loadingSub.Font = Enum.Font.GothamMedium
+loadingSub.TextSize = 14
+loadingSub.Parent = loading
+
+local loadingBarBG = Instance.new("Frame")
+loadingBarBG.Size = UDim2.new(0, 230, 0, 5)
+loadingBarBG.Position = UDim2.new(0.5, -115, 0.4, 110)
+loadingBarBG.BackgroundColor3 = Color3.fromRGB(35, 40, 60)
+loadingBarBG.BorderSizePixel = 0
+loadingBarBG.Parent = loading
+
+local loadingBar = Instance.new("Frame")
+loadingBar.Size = UDim2.new(0, 0, 1, 0)
+loadingBar.BackgroundColor3 = Color3.fromRGB(90, 130, 255)
+loadingBar.BorderSizePixel = 0
+loadingBar.Parent = loadingBarBG
+
+local loadingBarCorner = Instance.new("UICorner")
+loadingBarCorner.CornerRadius = UDim.new(1, 0)
+loadingBarCorner.Parent = loadingBarBG
+
+local loadingFillCorner = Instance.new("UICorner")
+loadingFillCorner.CornerRadius = UDim.new(1, 0)
+loadingFillCorner.Parent = loadingBar
+
+loadingSub.Text = "CONNECTING TO SERVER..."
+
+TweenService:Create(
+	loadingBar,
+	TweenInfo.new(1.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+	{Size = UDim2.new(1, 0, 1, 0)}
+):Play()
+
+task.wait(1.7)
+
+loadingTitle.Text = "SABRNG"
+loadingSub.Text = "LOADING INTERFACE..."
+
+task.wait(0.8)
+
+-- Hauptfenster
+local panel = Instance.new("Frame")
+panel.Name = "MainPanel"
+panel.Size = UDim2.fromOffset(440, 225)
+panel.Position = UDim2.new(0.5, -220, 0.5, -112)
+panel.BackgroundColor3 = Color3.fromRGB(16, 19, 32)
+panel.BorderSizePixel = 0
+panel.Visible = false
+panel.Parent = gui
+
+local panelCorner = Instance.new("UICorner")
+panelCorner.CornerRadius = UDim.new(0, 16)
+panelCorner.Parent = panel
+
+local panelStroke = Instance.new("UIStroke")
+panelStroke.Color = Color3.fromRGB(75, 100, 180)
+panelStroke.Thickness = 1.5
+panelStroke.Transparency = 0.2
+panelStroke.Parent = panel
+
+local panelGradient = Instance.new("UIGradient")
+panelGradient.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(24, 29, 50)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(12, 15, 26))
+})
+panelGradient.Rotation = 90
+panelGradient.Parent = panel
+
+-- Skalierung
+local uiScale = Instance.new("UIScale")
+uiScale.Scale = 1
+uiScale.Parent = panel
+
+local function updateScale()
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return
+	end
+
+	local viewport = camera.ViewportSize
+	local fitScale = math.min(
+		1,
+		(viewport.X - 24) / 440,
+		(viewport.Y - 30) / 225
+	)
+
+	uiScale.Scale = math.clamp(fitScale * currentScale, 0.55, 1.2)
+end
+
+updateScale()
+
+if workspace.CurrentCamera then
+	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
+end
+
+-- Kopfbereich
+local header = Instance.new("Frame")
+header.Size = UDim2.new(1, 0, 0, 48)
+header.BackgroundColor3 = Color3.fromRGB(28, 35, 60)
+header.BorderSizePixel = 0
+header.Parent = panel
+
+local headerCorner = Instance.new("UICorner")
+headerCorner.CornerRadius = UDim.new(0, 16)
+headerCorner.Parent = header
+
+local headerCover = Instance.new("Frame")
+headerCover.Size = UDim2.new(1, 0, 0, 15)
+headerCover.Position = UDim2.new(0, 0, 1, -15)
+headerCover.BackgroundColor3 = header.BackgroundColor3
+headerCover.BorderSizePixel = 0
+headerCover.Parent = header
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(0.55, 0, 1, 0)
+title.Position = UDim2.new(0, 16, 0, 0)
+title.BackgroundTransparency = 1
+title.Text = "SABRNG"
+title.TextColor3 = Color3.fromRGB(255, 255, 255)
+title.Font = Enum.Font.GothamBlack
+title.TextSize = 21
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = header
+
+-- Fenster verschieben
+header.Active = true
+
+local dragging = false
+local dragStart
+local startPosition
+local dragInput
+
+header.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+
+		dragging = true
+		dragStart = input.Position
+		startPosition = panel.Position
+
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then
+				dragging = false
+			end
+		end)
+	end
+end)
+
+header.InputChanged:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseMovement
+		or input.UserInputType == Enum.UserInputType.Touch then
+		dragInput = input
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if dragging and input == dragInput then
+		local delta = input.Position - dragStart
+
+		panel.Position = UDim2.new(
+			startPosition.X.Scale,
+			startPosition.X.Offset + delta.X,
+			startPosition.Y.Scale,
+			startPosition.Y.Offset + delta.Y
+		)
+	end
+end)
+
+-- Kleine Hilfsfunktion für Buttons
+local function createButton(parent, text, position, size)
+	local button = Instance.new("TextButton")
+	button.Size = size
+	button.Position = position
+	button.BackgroundColor3 = Color3.fromRGB(42, 53, 85)
+	button.Text = text
+	button.TextColor3 = Color3.fromRGB(255, 255, 255)
+	button.Font = Enum.Font.GothamBold
+	button.TextSize = 15
+	button.BorderSizePixel = 0
+	button.AutoButtonColor = true
+	button.Parent = parent
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = button
+
+	return button
+end
+
+-- Minimieren und Größenänderung
+local minimizeButton = createButton(
+	header,
+	"—",
+	UDim2.new(1, -105, 0, 9),
+	UDim2.fromOffset(28, 28)
+)
+
+local minusButton = createButton(
+	header,
+	"−",
+	UDim2.new(1, -70, 0, 9),
+	UDim2.fromOffset(28, 28)
+)
+
+local plusButton = createButton(
+	header,
+	"+",
+	UDim2.new(1, -35, 0, 9),
+	UDim2.fromOffset(28, 28)
+)
+
+-- Wiederöffnen-Knopf
+local reopenButton = Instance.new("TextButton")
+reopenButton.Name = "ReopenButton"
+reopenButton.Size = UDim2.fromOffset(54, 54)
+reopenButton.Position = UDim2.new(1, -72, 0, 18)
+reopenButton.BackgroundColor3 = Color3.fromRGB(40, 65, 130)
+reopenButton.Text = "S"
+reopenButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+reopenButton.Font = Enum.Font.GothamBlack
+reopenButton.TextSize = 23
+reopenButton.Visible = false
+reopenButton.BorderSizePixel = 0
+reopenButton.Parent = gui
+
+local reopenCorner = Instance.new("UICorner")
+reopenCorner.CornerRadius = UDim.new(1, 0)
+reopenCorner.Parent = reopenButton
+
+local reopenStroke = Instance.new("UIStroke")
+reopenStroke.Color = Color3.fromRGB(100, 145, 255)
+reopenStroke.Thickness = 2
+reopenStroke.Parent = reopenButton
+
+minimizeButton.MouseButton1Click:Connect(function()
+	minimized = true
+	panel.Visible = false
+	reopenButton.Visible = true
+end)
+
+reopenButton.MouseButton1Click:Connect(function()
+	minimized = false
+	panel.Visible = true
+	reopenButton.Visible = false
+end)
+
+minusButton.MouseButton1Click:Connect(function()
+	currentScale = math.max(0.65, currentScale - 0.1)
+	updateScale()
+end)
+
+plusButton.MouseButton1Click:Connect(function()
+	currentScale = math.min(1.4, currentScale + 0.1)
+	updateScale()
+end)
+
+-- Status
+local statusLabel = Instance.new("TextLabel")
+statusLabel.Size = UDim2.new(1, -30, 0, 25)
+statusLabel.Position = UDim2.new(0, 15, 0, 60)
+statusLabel.BackgroundTransparency = 1
+statusLabel.Text = "WAITING..."
+statusLabel.TextColor3 = Color3.fromRGB(145, 160, 195)
+statusLabel.Font = Enum.Font.GothamBold
+statusLabel.TextSize = 13
+statusLabel.Parent = panel
+
+-- Farbanzeige
+local colorLabel = Instance.new("TextLabel")
+colorLabel.Size = UDim2.new(1, -30, 0, 65)
+colorLabel.Position = UDim2.new(0, 15, 0, 85)
+colorLabel.BackgroundColor3 = Color3.fromRGB(35, 40, 60)
+colorLabel.Text = "READY"
+colorLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+colorLabel.Font = Enum.Font.GothamBlack
+colorLabel.TextSize = 34
+colorLabel.BorderSizePixel = 0
+colorLabel.Parent = panel
+
+local colorCorner = Instance.new("UICorner")
+colorCorner.CornerRadius = UDim.new(0, 12)
+colorCorner.Parent = colorLabel
+
+-- Countdown
+local countdownLabel = Instance.new("TextLabel")
+countdownLabel.Size = UDim2.new(0, 60, 0, 28)
+countdownLabel.Position = UDim2.new(0, 18, 0, 160)
+countdownLabel.BackgroundTransparency = 1
+countdownLabel.Text = "8s"
+countdownLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+countdownLabel.Font = Enum.Font.GothamBold
+countdownLabel.TextSize = 18
+countdownLabel.Parent = panel
+
+-- Fortschrittsbalken
+local progressBG = Instance.new("Frame")
+progressBG.Size = UDim2.new(1, -100, 0, 10)
+progressBG.Position = UDim2.new(0, 85, 0, 169)
+progressBG.BackgroundColor3 = Color3.fromRGB(40, 47, 70)
+progressBG.BorderSizePixel = 0
+progressBG.Parent = panel
+
+local progressCorner = Instance.new("UICorner")
+progressCorner.CornerRadius = UDim.new(1, 0)
+progressCorner.Parent = progressBG
+
+local progressFill = Instance.new("Frame")
+progressFill.Size = UDim2.new(0, 0, 1, 0)
+progressFill.BackgroundColor3 = Color3.fromRGB(95, 135, 255)
+progressFill.BorderSizePixel = 0
+progressFill.Parent = progressBG
+
+local progressFillCorner = Instance.new("UICorner")
+progressFillCorner.CornerRadius = UDim.new(1, 0)
+progressFillCorner.Parent = progressFill
+
+local footer = Instance.new("TextLabel")
+footer.Size = UDim2.new(1, -30, 0, 20)
+footer.Position = UDim2.new(0, 15, 1, -25)
+footer.BackgroundTransparency = 1
+footer.Text = "SABRNG  •  LOCAL MODE"
+footer.TextColor3 = Color3.fromRGB(100, 115, 150)
+footer.Font = Enum.Font.GothamMedium
+footer.TextSize = 10
+footer.Parent = panel
+
+-- Ladebildschirm ausblenden und Oberfläche zeigen
+panel.Visible = true
+
+TweenService:Create(
+	loading,
+	TweenInfo.new(0.5, Enum.EasingStyle.Quad),
+	{BackgroundTransparency = 1}
+):Play()
+
+for _, object in ipairs(loading:GetDescendants()) do
+	if object:IsA("TextLabel") then
+		TweenService:Create(
+			object,
+			TweenInfo.new(0.3),
+			{TextTransparency = 1}
+		):Play()
+	elseif object:IsA("Frame") then
+		TweenService:Create(
+			object,
+			TweenInfo.new(0.3),
+			{BackgroundTransparency = 1}
+		):Play()
+	end
+end
+
+task.wait(0.55)
+loading:Destroy()
+
+-- ColorTile-Teile einmal erfassen
+local colorTiles = {}
+
+local function registerTile(object)
+	if object:IsA("BasePart") and object.Name == "ColorTile" then
+		colorTiles[object] = true
+	end
+end
+
+local function unregisterTile(object)
+	colorTiles[object] = nil
+end
+
+for _, object in ipairs(workspace:GetDescendants()) do
+	registerTile(object)
+end
+
+workspace.DescendantAdded:Connect(registerTile)
+workspace.DescendantRemoving:Connect(unregisterTile)
+
+-- Alle lokalen ColorTiles färben
+local function colorAllTiles(color)
+	for tile in pairs(colorTiles) do
+		if tile and tile.Parent then
+			tile.Color = color
+		else
+			colorTiles[tile] = nil
+		end
+	end
+end
+
+-- Fortschrittsbalken aktualisieren
+local progressTween
+
+local function setProgress(value)
+	if progressTween then
+		progressTween:Cancel()
+	end
+
+	progressTween = TweenService:Create(
+		progressFill,
+		TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{
+			Size = UDim2.new(math.clamp(value, 0, 1), 0, 1, 0)
+		}
+	)
+
+	progressTween:Play()
+end
+
+-- Zufällige Farbe ohne direkte Wiederholung
+local function getNextColor()
+	local index
+
+	repeat
+		index = math.random(1, #COLORS)
+	until index ~= lastColorIndex
+
+	lastColorIndex = index
+	return COLORS[index]
+end
+
+-- Hauptschleife
+task.spawn(function()
+	while running and gui.Parent do
+		local selectedColor = getNextColor()
+
+		-- Vorschau
+		statusLabel.Text = "NEXT COLOR"
+		colorLabel.Text = selectedColor.Name
+		colorLabel.TextColor3 = selectedColor.Color
+		colorLabel.BackgroundColor3 = Color3.fromRGB(25, 30, 48)
+
+		for second = PREVIEW_TIME, 1, -1 do
+			if not running or not gui.Parent then
+				break
+			end
+
+			countdownLabel.Text = tostring(second) .. "s"
+
+			local progress = (PREVIEW_TIME - second + 1) / PREVIEW_TIME
+			setProgress(progress)
+
+			task.wait(UPDATE_INTERVAL)
+		end
+
+		if not running or not gui.Parent then
+			break
+		end
+
+		-- Farbe aktivieren
+		statusLabel.Text = "ACTIVE COLOR"
+		colorLabel.Text = selectedColor.Name
+		colorLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+		colorLabel.BackgroundColor3 = selectedColor.Color
+		countdownLabel.Text = "GO!"
+		setProgress(1)
+
+		colorAllTiles(selectedColor.Color)
+
+		task.wait(1)
+	end
+end)
+
+-- Aufräumen, falls die GUI entfernt wird
+gui.Destroying:Connect(function()
+	running = false
+end)
